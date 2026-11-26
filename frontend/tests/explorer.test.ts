@@ -217,7 +217,7 @@ describe('Explorer tree nodes: copy name via hover + Ctrl/Cmd + C', () => {
     );
   });
 
-  test('AppSidebar exposes a Copy Name entry for objects and columns', () => {
+  test('AppSidebar exposes a Copy Name entry for columns only', () => {
     const source = readSource('src/components/layout/AppSidebar.vue');
 
     assert.match(
@@ -230,14 +230,54 @@ describe('Explorer tree nodes: copy name via hover + Ctrl/Cmd + C', () => {
       /:items="columnMenuItems"/,
       'the column context menu must be mounted (SqMenu since the P5 migration)'
     );
-    assert.ok(
-      countOccurrences(source, "t('sidebar.copyName')") >= 2,
-      'both the object menu and the column menu should offer Copy Name'
-    );
+
+    const objectMenu = /const objectMenuItems = computed\(\(\) => \{[\s\S]*?\n\}\);/.exec(source)?.[0] ?? '';
+    assert.ok(objectMenu.length > 0, 'the object menu model exists');
+    assert.doesNotMatch(objectMenu, /sidebar\.copyName/, 'objects rely on the Ctrl/Cmd+C shortcut');
+
+    const columnMenu = /const columnMenuItems = computed\(\(\) => \{[\s\S]*?\n\}\);/.exec(source)?.[0] ?? '';
+    assert.ok(columnMenu.length > 0, 'the column menu model exists');
+    assert.match(columnMenu, /sidebar\.copyName/, 'the column menu keeps Copy Name');
     assert.ok(
       countOccurrences(source, '@contextmenu.prevent="openColumnContextMenu(') >= 2,
       'both table and view columns should bind the column context menu'
     );
+  });
+
+  test('the table menu drops copy/add-column and groups its syntax actions', () => {
+    const source = readSource('src/components/layout/AppSidebar.vue');
+    const menu = /const objectMenuItems = computed\(\(\) => \{[\s\S]*?\n\}\);/.exec(source)?.[0] ?? '';
+
+    assert.ok(menu.length > 0, 'the object menu model exists');
+
+    let previous = -1;
+    for (const key of [
+      'sidebar.openData',
+      'sidebar.tableStructure',
+      'sidebar.erModel',
+      'sidebar.importTsv',
+      'sidebar.syntaxGroup',
+    ]) {
+      const index = menu.indexOf(key);
+      assert.ok(index > previous, `${key} should follow the requested order`);
+      previous = index;
+    }
+
+    assert.doesNotMatch(menu, /sidebar\.copyName|columnEditor\.addAction/);
+    assert.match(menu, /keepOpen: true/, 'the syntax group keeps the menu open');
+    assert.match(menu, /expanded: objectSyntaxExpanded\.value/);
+
+    for (const key of [
+      'sidebar.generateSelect',
+      'sidebar.generateCreate',
+      'sidebar.generateInsert',
+      'sidebar.generateUpdate',
+      'sidebar.generateDelete',
+    ]) {
+      assert.ok(menu.includes(key), `${key} should live in the syntax group`);
+    }
+
+    assert.match(source, /objectSyntaxExpanded\.value = false;/, 'the group collapses when the menu reopens');
   });
 });
 });

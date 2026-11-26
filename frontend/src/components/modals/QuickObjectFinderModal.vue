@@ -573,6 +573,8 @@ async function handleDatabaseChange() {
   if (!currentDatabase.value || !connectionStore.activeConnectionId) return;
   try {
     await connectionStore.switchDatabase(currentDatabase.value);
+    // The active tab keeps its own database, so mirror the choice there or execution reverts it.
+    workspaceStore.updateActiveTabDatabase(currentDatabase.value);
     await schemaStore.ensureDatabaseObjectsLoaded(
       connectionStore.activeConnectionId,
       currentDatabase.value

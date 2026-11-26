@@ -1,5 +1,6 @@
 <template>
   <SqPopover
+    ref="popoverRef"
     :model-value="modelValue"
     :anchor="resolvedAnchor"
     :align="align"
@@ -19,14 +20,20 @@
           v-else
           type="button"
           class="sq-menu__item"
-          :class="{ 'is-danger': item.danger, 'is-disabled': item.disabled }"
+          :class="{ 'is-danger': item.danger, 'is-disabled': item.disabled, 'is-nested': item.nested }"
           role="menuitem"
           :disabled="item.disabled"
+          :aria-expanded="item.keepOpen ? item.expanded === true : undefined"
           :data-menu-index="index"
           @click="select(item)"
         >
           <component :is="item.icon" v-if="item.icon" class="w-3.5 h-3.5 flex-shrink-0" />
           <span class="truncate">{{ item.label }}</span>
+          <ChevronDown
+            v-if="item.keepOpen"
+            class="sq-menu__chevron"
+            :class="{ 'is-expanded': item.expanded }"
+          />
         </button>
       </template>
     </div>
@@ -35,6 +42,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, type Component } from 'vue';
+import ChevronDown from '@/components/icons/ChevronDown.vue';
 import SqPopover from '@/components/ui/SqPopover.vue';
 import type { RectLike } from '@/utils/popoverPlacement';
 
@@ -46,6 +54,12 @@ export interface SqMenuItem {
   disabled?: boolean;
   /** Renders in the danger tone: destructive commands must not look like the default action. */
   danger?: boolean;
+  /** Keeps the menu open after activation; used by inline groups that expand their children. */
+  keepOpen?: boolean;
+  /** Whether an inline group is currently expanded, for its chevron and aria-expanded state. */
+  expanded?: boolean;
+  /** Child rows of an inline group are indented under their group header. */
+  nested?: boolean;
   command?: () => void;
 }
 
@@ -73,6 +87,7 @@ const emit = defineEmits<{
 }>();
 
 const listRef = ref<HTMLElement | null>(null);
+const popoverRef = ref<{ updatePosition: () => void } | null>(null);
 
 const resolvedAnchor = computed(() => {
   if (props.anchor) return props.anchor;
@@ -125,9 +140,19 @@ function onKeydown(event: KeyboardEvent) {
 
 function select(item: SqMenuItem) {
   if (item.disabled || item.separator) return;
-  emit('update:modelValue', false);
+  if (!item.keepOpen) emit('update:modelValue', false);
   item.command?.();
 }
+
+watch(
+  () => props.items.length,
+  async () => {
+    if (!props.modelValue) return;
+    // An inline group changes the panel height, so reposition it against the anchor.
+    await nextTick();
+    popoverRef.value?.updatePosition();
+  }
+);
 
 watch(
   () => props.modelValue,
@@ -184,6 +209,24 @@ watch(
 .sq-menu__item:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.sq-menu__item.is-nested {
+  padding-left: 26px;
+}
+
+.sq-menu__chevron {
+  margin-left: auto;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: rgb(var(--color-dark-500));
+  transform: rotate(-90deg);
+  transition: transform 120ms ease-out;
+}
+
+.sq-menu__chevron.is-expanded {
+  transform: rotate(0deg);
 }
 
 .sq-menu__separator {

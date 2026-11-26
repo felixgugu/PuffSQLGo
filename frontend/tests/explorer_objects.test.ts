@@ -389,3 +389,70 @@ test('column items rank below objects with the same name and honour the c: prefi
   assert.equal(columnTab[0]?.item.type, 'column');
 });
 });
+
+describe('explorer_shortcuts', () => {
+  const sidebar = 'src/components/layout/AppSidebar.vue';
+
+  test('Ctrl+Click on a table or view opens its data tab', () => {
+    const source = readSource(sidebar);
+
+    assert.equal(
+      (source.match(/@click="handleTableRowClick\(\$event, conn\.id, db, (?:table|view)\.schema, (?:table|view)\.name\)"/g) ?? []).length,
+      2,
+      'both table and view rows route through the modifier-aware handler'
+    );
+
+    const handler = /async function handleTableRowClick\([\s\S]*?\n\}/.exec(source)?.[0] ?? '';
+    assert.ok(handler.length > 0, 'the row handler exists');
+    assert.match(handler, /isNewTabClick\(event\)/, 'only the modifier click opens a tab');
+    assert.match(handler, /toggleTable\(connId, db, schema, tableName\)/, 'a plain click still expands the node');
+    assert.match(handler, /openTableData\(connId, db, schema, tableName\)/);
+
+    const opener = /async function openTableData\([\s\S]*?\n\}/.exec(source)?.[0] ?? '';
+    assert.ok(opener.length > 0, 'the data opener exists');
+    assert.match(opener, /addTableDataTab\(schema, tableName, connId, db\)/);
+  });
+
+  test('Ctrl+Click on a database switches to it and opens a blank query tab', () => {
+    const source = readSource(sidebar);
+
+    assert.match(source, /@click="handleDatabaseRowClick\(\$event, conn, db\)"/);
+
+    const handler = /async function handleDatabaseRowClick\([\s\S]*?\n\}/.exec(source)?.[0] ?? '';
+    assert.ok(handler.length > 0, 'the database row handler exists');
+    assert.match(handler, /isNewTabClick\(event\)/, 'only the modifier click opens a tab');
+    assert.match(handler, /toggleDatabaseExpand\(conn\.id, db\)/, 'a plain click still expands the node');
+    assert.match(handler, /ensureActiveTabConnection\(\)/, 'a pending tab sync is flushed first');
+    assert.match(handler, /switchDatabase\(db\)/);
+    assert.match(handler, /addSqlTab\('', undefined, conn\.id, db\)/, 'the new tab is blank and bound to the database');
+
+    assert.match(
+      source,
+      /function isNewTabClick\(event: MouseEvent\): boolean \{\s*return event\.ctrlKey \|\| event\.metaKey;/,
+      'macOS Cmd is accepted alongside Ctrl'
+    );
+    assert.match(source, /sidebar\.ctrlClickOpenData/);
+    assert.match(source, /sidebar\.ctrlClickUseDatabase/);
+  });
+
+  test('the database menu orders current, refresh, then a collapsed export group', () => {
+    const source = readSource(sidebar);
+    const menu = /const dbMenuItems = computed\(\(\) => \{[\s\S]*?\n\}\);/.exec(source)?.[0] ?? '';
+
+    assert.ok(menu.length > 0, 'the database menu model exists');
+
+    const currentIndex = menu.indexOf("t('sidebar.setAsCurrentDb')");
+    const refreshIndex = menu.indexOf("t('sidebar.refreshObjects')");
+    const exportIndex = menu.indexOf("t('common.export')");
+    assert.ok(currentIndex >= 0, 'the current-database action is always present');
+    assert.ok(currentIndex < refreshIndex && refreshIndex < exportIndex, 'the requested order is kept');
+
+    assert.match(menu, /disabled: isCurrentDatabase/, 'the current database entry is greyed out');
+    assert.match(menu, /keepOpen: true/, 'the export group does not close the menu');
+    assert.match(menu, /expanded: dbExportExpanded\.value/);
+    assert.match(menu, /\.\.\.\(dbExportExpanded\.value \? exportItems : \[\]\)/, 'children appear only when expanded');
+
+    assert.match(source, /const dbExportExpanded = ref\(false\)/);
+    assert.match(source, /dbExportExpanded\.value = false;/, 'the group collapses when the menu reopens');
+  });
+});

@@ -631,12 +631,12 @@ test('unique key SQL escapes identifiers and source size cap stays documented', 
 test('import entry points are wired for the Explorer table menu only', () => {
   const sidebar = readSource('src/components/layout/AppSidebar.vue');
   const importEntry = sidebar.indexOf("t('sidebar.importTsv')");
-  const ddlEntry = sidebar.indexOf("t('sidebar.scriptCreate')");
-  const viewBlock = sidebar.indexOf('if (isView || isProc || isFunc) {');
+  const syntaxEntry = sidebar.indexOf("t('sidebar.syntaxGroup')");
+  const viewBlock = sidebar.indexOf('if (isView) {');
   assert.ok(importEntry > 0, 'table menu must expose the TSV import entry');
   assert.ok(
-    ddlEntry > 0 && importEntry > ddlEntry && viewBlock > importEntry,
-    'TSV import must live inside the table-only block'
+    syntaxEntry > importEntry && viewBlock > syntaxEntry,
+    'TSV import must precede the syntax group and stay inside the table-only block'
   );
   assert.match(sidebar, /async function handleTsvImport\(\)/, 'sidebar must open the wizard');
 

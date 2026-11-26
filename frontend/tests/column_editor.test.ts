@@ -42,7 +42,11 @@ describe('column editor', () => {
       assert.match(source, /puffsql:schema-changed/);
     }
     assert.match(structure, /openColumnEditor\('add'\)/);
-    assert.match(sidebar, /openColumnEditorFromContext\('add'\)/);
+    assert.doesNotMatch(
+      sidebar,
+      /openColumnEditorFromContext\('add'\)/,
+      'Add Column is offered from the structure tab, not the Explorer menu'
+    );
     assert.match(sidebar, /openColumnEditorFromContext\('alter'/);
     assert.match(sidebar, /openColumnEditorFromContext\('drop'/);
   });

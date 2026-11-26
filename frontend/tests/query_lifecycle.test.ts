@@ -140,6 +140,51 @@ test('executing right after a tab switch flushes the pending connection sync', a
   await new Promise((resolve) => setTimeout(resolve, 260));
   assert.deepEqual(connected, ['B'], 'the flushed timer must not fire a second time');
 });
+
+test('a database chosen as current survives the tab sync before execution', async () => {
+  const store = useConnectionStore();
+  await store.connect('server', 'A');
+
+  const workspace = useWorkspaceStore();
+  workspace.addSqlTab('SELECT DB_NAME()', 'db.sql', 'server', 'A');
+
+  // Mirrors the Explorer action: switch the backend context, then record it on the active tab.
+  await store.switchDatabase('B');
+  workspace.updateActiveTabConnection('server', 'B');
+
+  // runQuery() flushes the pending tab sync before executing.
+  await workspace.ensureActiveTabConnection();
+
+  assert.equal(store.activeDatabase, 'B', 'the execution context keeps the chosen database');
+  assert.equal(workspace.activeTab?.database, 'B', 'the tab points at the same database');
+});
+
+test('a blank query tab opened from the Explorer keeps its connection and database', () => {
+  const workspace = useWorkspaceStore();
+  workspace.addSqlTab('', undefined, 'server', 'B');
+
+  assert.equal(workspace.activeTab?.connectionId, 'server');
+  assert.equal(workspace.activeTab?.database, 'B');
+  assert.equal((workspace.activeTab as { query?: string } | null)?.query, '');
+});
+
+test('the Explorer "set as current database" action retargets the active tab', () => {
+  const sidebar = readSource('src/components/layout/AppSidebar.vue');
+  const block = /label: t\('sidebar\.setAsCurrentDb'\)[\s\S]*?updateActiveTabConnection\(conn\.id, db\)/.exec(sidebar)?.[0] ?? '';
+
+  assert.ok(block.length > 0, 'the menu action must record the chosen database on the tab');
+  assert.match(block, /ensureActiveTabConnection\(\)/, 'a pending tab sync is flushed first');
+  assert.match(block, /switchDatabase\(db\)/, 'the backend context is switched');
+});
+
+test('the Quick Finder database picker retargets the active tab too', () => {
+  const finder = readSource('src/components/modals/QuickObjectFinderModal.vue');
+  assert.match(
+    finder,
+    /switchDatabase\(currentDatabase\.value\);[\s\S]*?updateActiveTabDatabase\(currentDatabase\.value\)/,
+    'otherwise the next execution reverts to the tab database'
+  );
+});
 });
 
 describe('connection_duplicate', () => {

@@ -252,7 +252,7 @@
           >
             <!-- Database Item -->
             <div
-              @click="toggleDatabaseExpand(conn.id, db)"
+              @click="handleDatabaseRowClick($event, conn, db)"
               @contextmenu.prevent="openDbContextMenu($event, conn, db)"
               @mouseenter="setHovered(db)"
               @mouseleave="clearHovered"
@@ -262,7 +262,7 @@
                   ? 'bg-dark-750 text-dark-100'
                   : 'text-dark-300 hover:bg-dark-750 hover:text-dark-100'
               ]"
-              :title="`${db} - 點擊展開/收合，右鍵開啟選單 (匯出結構 CSV 等)`"
+              :title="`${db} - ${$t('sidebar.expandCollapse')}，${$t('sidebar.ctrlClickUseDatabase')}，右鍵開啟選單`"
             >
               <!-- Direction Chevron Button -->
               <button
@@ -341,7 +341,7 @@
                         :id="`tree-node-${tableKey(conn.id, db, table.schema, table.name)}`"
                         draggable="true"
                         @dragstart="handleTableDragStart($event, conn.id, db, table.schema, table.name)"
-                        @click="toggleTable(conn.id, db, table.schema, table.name)"
+                        @click="handleTableRowClick($event, conn.id, db, table.schema, table.name)"
                         @contextmenu.prevent="openContextMenu($event, conn.id, db, table.schema, table.name, 'TABLE')"
                         @mouseenter="setHovered(table.name)"
                         @mouseleave="clearHovered"
@@ -351,7 +351,7 @@
                             ? 'bg-brand-500/10 text-accent'
                             : 'hover:bg-dark-750 text-dark-300 hover:text-dark-100'
                         ]"
-                        :title="`${table.schema}.${table.name} (Table)`"
+                        :title="`${table.schema}.${table.name} (Table) - ${$t('sidebar.ctrlClickOpenData')}`"
                       >
                         <component
                           :is="isTableExpanded(conn.id, db, table.schema, table.name) ? ChevronDown : ChevronRight"
@@ -486,7 +486,7 @@
                         :id="`tree-node-${tableKey(conn.id, db, view.schema, view.name)}`"
                         draggable="true"
                         @dragstart="handleTableDragStart($event, conn.id, db, view.schema, view.name)"
-                        @click="toggleTable(conn.id, db, view.schema, view.name)"
+                        @click="handleTableRowClick($event, conn.id, db, view.schema, view.name)"
                         @contextmenu.prevent="openContextMenu($event, conn.id, db, view.schema, view.name, 'VIEW')"
                         @mouseenter="setHovered(view.name)"
                         @mouseleave="clearHovered"
@@ -496,7 +496,7 @@
                             ? 'bg-dark-750 text-dark-100'
                             : 'hover:bg-dark-750 text-dark-300 hover:text-dark-100'
                         ]"
-                        :title="`${view.schema}.${view.name} (View)`"
+                        :title="`${view.schema}.${view.name} (View) - ${$t('sidebar.ctrlClickOpenData')}`"
                       >
                         <component
                           :is="isTableExpanded(conn.id, db, view.schema, view.name) ? ChevronDown : ChevronRight"
@@ -864,6 +864,11 @@ import {
   generateTriggerDropScript,
 } from '@/utils/objectScriptGenerator';
 import { generateTableSelectSql } from '@/utils/tableSelectSql';
+import {
+  generateDeleteTemplate,
+  generateInsertTemplate,
+  generateUpdateTemplate,
+} from '@/utils/tableDmlTemplates';
 import { collapseAllTreeNodes } from '@/utils/explorerTreeState';
 import {
   buildExplorerFilterIndex,
@@ -1475,6 +1480,34 @@ async function toggleDatabaseExpand(connId: string, db: string) {
   }
 }
 
+/** Ctrl (or Cmd on macOS) turns a tree click into "open in a new tab". */
+function isNewTabClick(event: MouseEvent): boolean {
+  return event.ctrlKey || event.metaKey;
+}
+
+async function handleDatabaseRowClick(event: MouseEvent, conn: ConnectionProfile, db: string) {
+  if (!isNewTabClick(event)) {
+    await toggleDatabaseExpand(conn.id, db);
+    return;
+  }
+
+  event.preventDefault();
+  try {
+    // Flush a pending tab switch first so its debounce cannot restore the previous database.
+    await workspaceStore.ensureActiveTabConnection();
+    if (connectionStore.activeConnectionId !== conn.id || connectionStore.status !== 'connected') {
+      await connectionStore.connect(conn.id);
+    }
+    if (connectionStore.activeDatabase !== db) {
+      await connectionStore.switchDatabase(db);
+    }
+    workspaceStore.addSqlTab('', undefined, conn.id, db);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    workspaceStore.showToast(t('sidebar.switchDbFailed', { error: message }), 'error', 3000);
+  }
+}
+
 function tableKey(connId: string, db: string, schema: string, tableName: string) {
   return explorerTableKey(connId, db, schema, tableName);
 }
@@ -1503,6 +1536,22 @@ async function toggleTable(connId: string, db: string, schema: string, tableName
       loadingColumns[key] = false;
     }
   }
+}
+
+async function handleTableRowClick(
+  event: MouseEvent,
+  connId: string,
+  db: string,
+  schema: string,
+  tableName: string
+) {
+  if (!isNewTabClick(event)) {
+    await toggleTable(connId, db, schema, tableName);
+    return;
+  }
+
+  event.preventDefault();
+  await openTableData(connId, db, schema, tableName);
 }
 
 function loadTableObjects(
@@ -1646,6 +1695,9 @@ const dbMenu = useContextMenu();
 const columnMenu = useContextMenu();
 const explorerObjectMenu = useContextMenu();
 
+/** The syntax group is collapsed every time the object menu opens. */
+const objectSyntaxExpanded = ref(false);
+
 const objectMenuItems = computed(() => {
   const isTable = contextMenu.objectType === 'TABLE';
   const isView = contextMenu.objectType === 'VIEW';
@@ -1654,14 +1706,8 @@ const objectMenuItems = computed(() => {
   const dialect = connectionStore.getDialectFor(contextMenu.connId);
   const capabilities = dialect.capabilities;
 
-  const items: any[] = [
-    {
-      label: t('sidebar.copyName'),
-      icon: Copy,
-      command: () => copyName(contextMenu.tableName),
-    },
-    { separator: true },
-  ];
+  const items: any[] = [];
+
   if (isTable || isView) {
     items.push({
       label: isTable ? t('sidebar.openData') : t('sidebar.openViewData'),
@@ -1675,14 +1721,8 @@ const objectMenuItems = computed(() => {
         command: handleOpenStructure,
       });
     }
-    if (isTable && capabilities.columnEditor) {
-      items.push({
-        label: t('columnEditor.addAction'),
-        icon: Plus,
-        command: () => openColumnEditorFromContext('add'),
-      });
-    }
   }
+
   if (isTable) {
     items.push({
       label: t('sidebar.erModel'),
@@ -1696,23 +1736,6 @@ const objectMenuItems = computed(() => {
         command: handleAddToCurrentErDiagram,
       });
     }
-  }
-  if (isTable || isView) {
-    items.push({
-      label: t('sidebar.generateSelect'),
-      icon: FileEdit,
-      command: handleGenerateSelect,
-    });
-  }
-  if (isTable) {
-    items.push({
-      label: t('sidebar.scriptCreate'),
-      icon: FileText,
-      // The CREATE TABLE generator emits T-SQL; other engines ask the server for the DDL.
-      command: capabilities.objectScripts
-        ? handleGenerateCreateTableDdl
-        : () => handleViewDefinition(contextMenu.connId, contextMenu.database, contextMenu.schema, contextMenu.tableName, 'TABLE'),
-    });
     if (capabilities.tsvImport) {
       items.push({
         label: t('sidebar.importTsv'),
@@ -1720,8 +1743,75 @@ const objectMenuItems = computed(() => {
         command: handleTsvImport,
       });
     }
+
+    const syntaxItems = [
+      {
+        label: t('sidebar.generateSelect'),
+        icon: FileEdit,
+        nested: true,
+        command: handleGenerateSelect,
+      },
+      {
+        label: t('sidebar.generateCreate'),
+        icon: FileText,
+        nested: true,
+        // The CREATE TABLE generator emits T-SQL; other engines ask the server for the DDL.
+        command: capabilities.objectScripts
+          ? handleGenerateCreateTableDdl
+          : () => handleViewDefinition(contextMenu.connId, contextMenu.database, contextMenu.schema, contextMenu.tableName, 'TABLE'),
+      },
+      {
+        label: t('sidebar.generateInsert'),
+        icon: Plus,
+        nested: true,
+        command: () => handleGenerateDmlTemplate('INSERT'),
+      },
+      {
+        label: t('sidebar.generateUpdate'),
+        icon: Pencil,
+        nested: true,
+        command: () => handleGenerateDmlTemplate('UPDATE'),
+      },
+      {
+        label: t('sidebar.generateDelete'),
+        icon: Trash2,
+        nested: true,
+        command: () => handleGenerateDmlTemplate('DELETE'),
+      },
+    ];
+
+    items.push(
+      { separator: true },
+      {
+        label: t('sidebar.syntaxGroup'),
+        icon: Code2,
+        keepOpen: true,
+        expanded: objectSyntaxExpanded.value,
+        command: () => {
+          objectSyntaxExpanded.value = !objectSyntaxExpanded.value;
+        },
+      },
+      ...(objectSyntaxExpanded.value ? syntaxItems : [])
+    );
   }
-  if (isView || isProc || isFunc) {
+
+  if (isView) {
+    items.push(
+      { separator: true },
+      {
+        label: t('sidebar.generateSelect'),
+        icon: FileEdit,
+        command: handleGenerateSelect,
+      },
+      {
+        label: t('sidebar.viewDefinition'),
+        icon: FileCode,
+        command: () => handleViewDefinition(contextMenu.connId, contextMenu.database, contextMenu.schema, contextMenu.tableName, contextMenu.objectType),
+      }
+    );
+  }
+
+  if (isProc || isFunc) {
     items.push({
       label: t('sidebar.viewDefinition'),
       icon: FileCode,
@@ -1798,6 +1888,9 @@ const dbContextMenu = reactive<{
   database: '',
 });
 
+/** The export group is collapsed every time the menu opens. */
+const dbExportExpanded = ref(false);
+
 const isExportSchemaModalOpen = ref(false);
 const isExcelExporting = ref(false);
 const excelExportProgress = ref<ExcelExportProgress | null>(null);
@@ -1816,6 +1909,7 @@ const exportSchemaTarget = reactive<{
 function openDbContextMenu(event: MouseEvent, conn: ConnectionProfile, db: string) {
   dbContextMenu.conn = conn;
   dbContextMenu.database = db;
+  dbExportExpanded.value = false;
   dbMenu.openAt(event);
 }
 
@@ -1831,52 +1925,82 @@ const dbMenuItems = computed(() => {
   const db = dbContextMenu.database;
   if (!conn || !db) return [];
 
-  const items: any[] = [
-    {
-      label: db,
-      disabled: true,
-    },
-    { separator: true },
-    ...(connectionStore.getDialectFor(conn.id).capabilities.schemaCsvExport
+  const capabilities = connectionStore.getDialectFor(conn.id).capabilities;
+  const isCurrentDatabase =
+    connectionStore.activeConnectionId === conn.id && connectionStore.activeDatabase === db;
+
+  const exportItems: any[] = [
+    ...(capabilities.schemaCsvExport
       ? [{
           label: t('sidebar.exportDbSchemaCsv'),
           icon: FileDown,
+          nested: true,
           command: () => handleOpenExportSchemaModal(conn, db),
         }]
       : []),
     {
       label: t('sidebar.exportSelectedTablesExcel'),
       icon: FileSpreadsheet,
+      nested: true,
       disabled: isExcelExporting.value,
       command: () => handleOpenTableDataExport(conn, db),
     },
     {
       label: t('sidebar.exportAllTableSchemasExcel'),
       icon: FileDown,
+      nested: true,
       disabled: isExcelExporting.value,
       command: () => handleExportSchemaExcel(conn, db),
+    },
+  ];
+
+  return [
+    {
+      label: db,
+      disabled: true,
+    },
+    { separator: true },
+    {
+      label: t('sidebar.setAsCurrentDb'),
+      icon: Database,
+      disabled: isCurrentDatabase,
+      command: async () => {
+        try {
+          // Flush the tab-switch debounce first: it would otherwise write the previous tab's
+          // database back after this switch.
+          await workspaceStore.ensureActiveTabConnection();
+
+          if (connectionStore.activeConnectionId !== conn.id) {
+            await connectionStore.connect(conn.id);
+          }
+          await connectionStore.switchDatabase(db);
+
+          // The tab is the source of truth when a query runs, so the chosen database has to be
+          // recorded there too or `ensureActiveTabConnection` reverts it on the next execution.
+          workspaceStore.updateActiveTabConnection(conn.id, db);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          workspaceStore.showToast(t('sidebar.switchDbFailed', { error: message }), 'error', 3000);
+        }
+      },
     },
     {
       label: t('sidebar.refreshObjects'),
       icon: RefreshCw,
       command: () => loadDatabaseTables(conn.id, db, true),
     },
-  ];
-
-  if (connectionStore.activeConnectionId !== conn.id || connectionStore.activeDatabase !== db) {
-    items.push({
-      label: t('sidebar.setAsCurrentDb'),
-      icon: Database,
-      command: async () => {
-        if (connectionStore.activeConnectionId !== conn.id) {
-          await connectionStore.connect(conn.id);
-        }
-        await connectionStore.switchDatabase(db);
+    { separator: true },
+    {
+      label: t('common.export'),
+      icon: FileDown,
+      keepOpen: true,
+      expanded: dbExportExpanded.value,
+      command: () => {
+        dbExportExpanded.value = !dbExportExpanded.value;
       },
-    });
-  }
-
-  return items;
+    },
+    ...(dbExportExpanded.value ? exportItems : []),
+  ];
 });
 
 function handleOpenTableDataExport(conn: ConnectionProfile, database: string) {
@@ -2293,6 +2417,7 @@ function openContextMenu(
   contextMenu.schema = schema;
   contextMenu.tableName = tableName;
   contextMenu.objectType = objectType;
+  objectSyntaxExpanded.value = false;
   objectMenu.openAt(event);
 }
 
@@ -2301,26 +2426,33 @@ function openConnContextMenu(event: MouseEvent, conn: ConnectionProfile) {
   connMenu.openAt(event);
 }
 
+async function openTableData(
+  connId: string,
+  db: string,
+  schema: string,
+  tableName: string
+) {
+  try {
+    await workspaceStore.ensureActiveTabConnection();
+    if (connectionStore.activeConnectionId !== connId || connectionStore.status !== 'connected') {
+      await connectionStore.connect(connId);
+    }
+    if (connectionStore.activeDatabase !== db) {
+      await connectionStore.switchDatabase(db);
+    }
+    workspaceStore.addTableDataTab(schema, tableName, connId, db);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    workspaceStore.showToast(t('sidebar.openDataFailed', { error: message }), 'error', 3000);
+  }
+}
+
 async function handleOpenData() {
-  if (contextMenu.connId && connectionStore.activeConnectionId !== contextMenu.connId) {
-    try {
-      await connectionStore.connect(contextMenu.connId);
-    } catch (e) {
-      console.warn('Connect failed:', e);
-    }
-  }
-  if (contextMenu.database && connectionStore.activeDatabase !== contextMenu.database) {
-    try {
-      await connectionStore.switchDatabase(contextMenu.database);
-    } catch (e) {
-      console.warn('Switch DB failed:', e);
-    }
-  }
-  workspaceStore.addTableDataTab(
-    contextMenu.schema,
-    contextMenu.tableName,
+  await openTableData(
     contextMenu.connId,
-    contextMenu.database
+    contextMenu.database,
+    contextMenu.schema,
+    contextMenu.tableName
   );
   contextMenu.visible = false;
 }
@@ -2440,6 +2572,54 @@ async function handleTsvImport() {
     schema,
     table: tableName,
   });
+}
+
+type DmlTemplateKind = 'INSERT' | 'UPDATE' | 'DELETE';
+
+async function handleGenerateDmlTemplate(kind: DmlTemplateKind) {
+  const { connId, database, schema, tableName } = contextMenu;
+  if (!connId || !database || !schema || !tableName) return;
+
+  try {
+    const objects = await ensureTableObjects(connId, database, schema, tableName);
+    if (objects.columns.length === 0) {
+      throw new Error('找不到資料表欄位');
+    }
+
+    const params = {
+      tableName,
+      schema,
+      database,
+      columns: objects.columns.map((column) => ({
+        name: column.name,
+        dataType: column.dataType,
+        isPrimaryKey: column.isPrimaryKey,
+        isIdentity: column.isIdentity,
+        isComputed: column.isComputed,
+        isRowVersion: column.isRowVersion,
+      })),
+      primaryKeyColumns: objects.columns.filter((column) => column.isPrimaryKey).map((column) => column.name),
+      dialect: connectionStore.getDialectFor(connId),
+    };
+
+    const sql =
+      kind === 'INSERT'
+        ? generateInsertTemplate(params)
+        : kind === 'UPDATE'
+          ? generateUpdateTemplate(params)
+          : generateDeleteTemplate(params);
+
+    workspaceStore.addSqlTab(sql, `${kind}_${tableName}.sql`, connId, database);
+    workspaceStore.showToast(
+      t('sidebar.generatedDmlTemplate', { kind, table: tableName }),
+      'success',
+      2500
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    workspaceStore.showToast(t('sidebar.generateDmlFailed', { error: message }), 'error', 3000);
+  }
+  contextMenu.visible = false;
 }
 
 async function handleGenerateCreateTableDdl() {

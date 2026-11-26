@@ -112,6 +112,20 @@ describe('popover placement', () => {
     assert.equal(isOpen.value, false);
   });
 
+  test('SqMenu keeps an inline group open while it expands', () => {
+    const source = readSource('src/components/ui/SqMenu.vue');
+
+    assert.match(source, /keepOpen\?: boolean;/, 'groups opt out of closing the menu');
+    assert.match(source, /if \(!item\.keepOpen\) emit\('update:modelValue', false\)/);
+    assert.match(
+      source,
+      /:aria-expanded="item\.keepOpen \? item\.expanded === true : undefined"/,
+      'the group announces its expanded state'
+    );
+    assert.match(source, /updatePosition\(\)/, 'the panel repositions after its height changes');
+    assert.match(source, /is-nested/, 'child rows are indented');
+  });
+
   test('SqMenu takes icons as components, not as icon-font class names', () => {
     const source = readSource('src/components/ui/SqMenu.vue');
 
