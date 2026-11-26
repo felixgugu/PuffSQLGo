@@ -136,6 +136,8 @@ defineExpose({ updatePosition });
 <style scoped>
 .sq-popover {
   position: fixed;
+  /* Never wider than the viewport: a long option list scrolls horizontally instead of clipping. */
+  max-width: calc(100vw - 16px);
   /* Above PrimeVue's overlays (dialogs sit around z-index 1100) so a popover opened from inside a
      dialog is still visible. */
   z-index: 1200;

@@ -78,6 +78,57 @@ describe('SqSelect options', () => {
     assert.match(rule, /padding: 3px 8px;/, 'the vertical padding is what lets the box grow');
   });
 
+  /**
+   * The header pickers opt into a roomier list: 30px rows with a 2px gap instead of the compact
+   * 26px / 1px. The variant is opt-in so settings and filter selects keep their footprint.
+   */
+  test('comfortable density gives single-line rows more air', () => {
+    const css = readSource('src/components/ui/SqSelect.vue');
+    const listRule = /\.sq-select--density-comfortable \.sq-select__list \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    const optionRule = /\.sq-select--density-comfortable \.sq-select__option \{([^}]*)\}/.exec(css)?.[1] ?? '';
+
+    assert.match(listRule, /gap: 2px;/, 'comfortable rows sit 2px apart');
+    assert.match(optionRule, /min-height: 30px;/, 'comfortable rows are 30px tall');
+    assert.match(optionRule, /padding: 5px 8px;/, 'vertical padding grows with the row');
+
+    const header = readSource('src/components/layout/AppHeader.vue');
+    assert.equal(
+      (header.match(/density="comfortable"/g) ?? []).length,
+      2,
+      'both header pickers opt into the roomy list'
+    );
+    assert.match(
+      readSource('src/components/ui/SqSelect.vue'),
+      /density: 'compact',/,
+      'compact stays the default for every other select'
+    );
+  });
+
+  test('the header pickers show every label in full', () => {
+    const header = readSource('src/components/layout/AppHeader.vue');
+
+    assert.equal(
+      (header.match(/show-full-value/g) ?? []).length,
+      2,
+      'both header pickers size the trigger to its label'
+    );
+    assert.doesNotMatch(header, /truncate/, 'no header picker label is clipped with an ellipsis');
+    assert.ok(
+      (header.match(/whitespace-nowrap/g) ?? []).length >= 4,
+      'value and option labels keep their natural width'
+    );
+    assert.doesNotMatch(header, /sidebar\.connections'\) \+ '\.\.\.'/, 'the connection placeholder has no dots');
+    assert.doesNotMatch(header, /header\.selectDatabase'\) \+ '\.\.\.'/, 'the database placeholder has no dots');
+
+    const css = readSource('src/components/ui/SqSelect.vue');
+    assert.match(css, /\.sq-select--full-value \{/, 'the full-value variant exists');
+    assert.match(
+      css,
+      /\.sq-select--full-value \.sq-select__value \{\s*overflow: visible;\s*text-overflow: clip;/,
+      'the selected value is not ellipsised'
+    );
+  });
+
   test('the selected option draws exactly one check', () => {
     // SqSelect renders the check itself, so a #option slot must not add a second one.
     const header = readSource('src/components/layout/AppHeader.vue');

@@ -12,21 +12,23 @@
           :options="connectionStore.connections"
           option-value="id"
           option-label="name"
-          :placeholder="$t('sidebar.connections') + '...'"
+          :placeholder="$t('sidebar.connections')"
           size="sm"
-          class="min-w-[160px] max-w-[220px]"
+          density="comfortable"
+          show-full-value
+          class="min-w-[160px]"
           :style="activeConnStyle"
           @update:model-value="val => handleSelectConnection(val as string)"
         >
           <template #value="slotProps">
-            <div v-if="slotProps.value && connectionStore.activeConnection" class="flex items-center space-x-1.5 min-w-0">
+            <div v-if="slotProps.value && connectionStore.activeConnection" class="flex items-center space-x-1.5">
               <Database
                 class="w-3 h-3 flex-shrink-0"
                 :class="connectionStore.status === 'connected' ? 'text-ok' : 'text-dark-400'"
                 :title="connectionStore.status === 'connected' ? $t('sidebar.connected') : $t('sidebar.disconnected')"
               />
               <span
-                class="font-semibold text-xs truncate text-dark-100"
+                class="font-semibold text-xs whitespace-nowrap text-dark-100"
                 :style="activeConnNameStyle"
               >
                 {{ connectionStore.activeConnection.name }}
@@ -38,20 +40,20 @@
                 class="font-medium"
               />
             </div>
-            <span v-else class="text-dark-400 text-xs">{{ $t('sidebar.connections') }}...</span>
+            <span v-else class="text-dark-400 text-xs">{{ $t('sidebar.connections') }}</span>
           </template>
 
           <template #option="slotProps">
-            <div class="flex items-center space-x-2 w-full">
+            <div class="flex items-center space-x-2 w-max">
               <Database
                 class="w-3 h-3 flex-shrink-0"
                 :class="isOptionConnected(slotProps.option) ? 'text-ok' : 'text-dark-400'"
                 :title="isOptionConnected(slotProps.option) ? $t('sidebar.connected') : $t('sidebar.disconnected')"
               />
-              <div class="flex-1 min-w-0 flex flex-col">
+              <div class="flex flex-col">
                 <div class="flex items-center space-x-1.5">
                   <span
-                    class="font-medium text-xs truncate"
+                    class="font-medium text-xs whitespace-nowrap"
                     :style="getConnectionLabelStyle(slotProps.option)"
                   >{{ slotProps.option.name }}</span>
                   <SqChip
@@ -61,7 +63,7 @@
                     class="font-medium"
                   />
                 </div>
-                <span class="text-xxs text-dark-400 font-mono truncate">
+                <span class="text-xxs text-dark-400 font-mono whitespace-nowrap">
                   {{ slotProps.option.username ? `${slotProps.option.username}@` : '' }}{{ slotProps.option.host }}:{{ slotProps.option.port }}
                 </span>
               </div>
@@ -86,24 +88,26 @@
         <SqSelect
           :model-value="connectionStore.activeDatabase"
           :options="filteredAvailableDatabases"
-          :placeholder="$t('header.selectDatabase') + '...'"
+          :placeholder="$t('header.selectDatabase')"
           size="sm"
-          class="min-w-[130px] max-w-[180px]"
+          density="comfortable"
+          show-full-value
+          class="min-w-[130px]"
           @update:model-value="val => onDatabaseChange(val as string)"
         >
           <template #value="slotProps">
-            <div class="flex items-center space-x-1.5 min-w-0">
+            <div class="flex items-center space-x-1.5">
               <Database class="w-3.5 h-3.5 text-dark-400 flex-shrink-0" />
-              <span class="font-mono text-xs truncate text-warn font-semibold">
-                {{ slotProps.value || $t('header.selectDatabase') + '...' }}
+              <span class="font-mono text-xs whitespace-nowrap text-warn font-semibold">
+                {{ slotProps.value || $t('header.selectDatabase') }}
               </span>
             </div>
           </template>
 
           <template #option="slotProps">
-            <div class="flex items-center space-x-1.5 font-mono text-xs py-0.5">
+            <div class="flex items-center space-x-1.5 font-mono text-xs py-0.5 w-max">
               <Database class="w-3.5 h-3.5 text-dark-400 flex-shrink-0" />
-              <span class="truncate text-dark-200">{{ slotProps.option }}</span>
+              <span class="whitespace-nowrap text-dark-200">{{ slotProps.option }}</span>
             </div>
           </template>
         </SqSelect>

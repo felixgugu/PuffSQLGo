@@ -1,5 +1,8 @@
 <template>
-  <div class="sq-select" :class="[`sq-select--${size}`, { 'is-open': isOpen, 'is-disabled': disabled }]">
+  <div
+    class="sq-select"
+    :class="[`sq-select--${size}`, `sq-select--density-${density}`, { 'is-open': isOpen, 'is-disabled': disabled, 'sq-select--full-value': showFullValue }]"
+  >
     <button
       ref="triggerRef"
       type="button"
@@ -77,6 +80,10 @@ const props = withDefaults(
     placeholder?: string;
     emptyLabel?: string;
     size?: 'sm' | 'md';
+    /** Row spacing of the open list. Comfortable gives a single-line list more air. */
+    density?: 'compact' | 'comfortable';
+    /** Let the closed trigger size itself to the selected label instead of ellipsising it. */
+    showFullValue?: boolean;
     disabled?: boolean;
     ariaLabel?: string;
   }>(),
@@ -84,6 +91,8 @@ const props = withDefaults(
     placeholder: '請選擇…',
     emptyLabel: '沒有可選項目',
     size: 'md',
+    density: 'compact',
+    showFullValue: false,
   }
 );
 
@@ -259,6 +268,20 @@ watch(isOpen, async (open) => {
   min-width: 0;
 }
 
+/*
+ * Opt-in for call sites that must show the selected label in full (the header pickers). The root
+ * stops growing/shrinking with the flex row and the value keeps its natural width, so the trigger
+ * extends instead of drawing an ellipsis.
+ */
+.sq-select--full-value {
+  flex: 0 0 auto;
+}
+
+.sq-select--full-value .sq-select__value {
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .sq-select__trigger {
   display: flex;
   align-items: center;
@@ -349,6 +372,20 @@ watch(isOpen, async (open) => {
 
 .sq-select__option.is-selected {
   color: rgb(var(--color-accent));
+}
+
+/*
+ * Comfortable density: opt-in per call site for lists where the 26px rows read as too dense (the
+ * header's connection and database pickers). Compact remains the default so other selects keep
+ * their footprint.
+ */
+.sq-select--density-comfortable .sq-select__list {
+  gap: 2px;
+}
+
+.sq-select--density-comfortable .sq-select__option {
+  min-height: 30px;
+  padding: 5px 8px;
 }
 
 .sq-select__empty {
