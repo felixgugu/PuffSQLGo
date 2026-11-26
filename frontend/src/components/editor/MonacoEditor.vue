@@ -368,6 +368,12 @@ onMounted(() => {
     language: 'sql',
     theme: settingsStore.colorMode === 'light' ? 'sqlight-light' : 'sqlight-dark',
     automaticLayout: true,
+    // The suggest popup (Ctrl+Shift+A / auto completion) is mounted inside `.monaco-editor`, and
+    // every pane around the editor is `overflow-hidden`. With the default absolute positioning the
+    // list is clipped at the editor's bottom edge — which is exactly the top of the results grid,
+    // so it looks like the DataGrid covers it. Fixed overflow widgets escape that clipping and can
+    // paint over the results panel.
+    fixedOverflowWidgets: true,
     fontSize: settingsStore.editorFontSize,
     fontFamily: settingsStore.editorFontFamily,
     fontLigatures: true,

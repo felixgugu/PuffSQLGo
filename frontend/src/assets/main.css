@@ -191,6 +191,19 @@
   z-index: 1200 !important;
 }
 
+/*
+ * With `fixedOverflowWidgets` (see MonacoEditor.vue) the completion list is drawn with
+ * `position: fixed` outside the editor's clipped panes, so it needs an explicit layer: above the
+ * results grid (Tabulator) and the workspace chrome, below dialogs/tooltips/toasts.
+ */
+.monaco-editor .suggest-widget {
+  z-index: 1300 !important;
+}
+
+.monaco-editor .suggest-details-container {
+  z-index: 1301 !important; /* the docs panel always sits beside, never under, the list */
+}
+
 .context-view .monaco-menu-container,
 .context-view.monaco-menu-container,
 .monaco-menu-container {

@@ -394,6 +394,28 @@ describe('layer order', () => {
     );
   });
 
+  test('the completion popup escapes the clipped editor panes and stacks over the grid', () => {
+    const editor = readSource('src/components/editor/MonacoEditor.vue');
+
+    // Every pane around the editor is `overflow: hidden`, so an absolutely positioned suggest
+    // widget was cut off at the editor's bottom edge — the top of the results grid. Only fixed
+    // overflow widgets can paint over the grid.
+    assert.match(
+      editor,
+      /fixedOverflowWidgets:\s*true/,
+      'MonacoEditor must render the suggest widget as a fixed overflow widget'
+    );
+
+    const css = readSource('src/assets/main.css');
+    const header = zIndexOf(readSource('src/components/layout/AppHeader.vue'), /z-(\d+)/);
+    const suggest = zIndexOf(css, /\.monaco-editor \.suggest-widget \{\s*z-index:\s*(\d+)/);
+    const details = zIndexOf(css, /\.monaco-editor \.suggest-details-container \{\s*z-index:\s*(\d+)/);
+
+    assert.ok(header !== null && suggest !== null && details !== null, 'every layer must declare a z-index');
+    assert.ok(suggest! > header!, 'the popup must sit above the workspace chrome and results grid');
+    assert.ok(details! > suggest!, 'the docs panel must stay beside the list, never underneath it');
+  });
+
   test('nothing between the editor and the app root opens a stacking context', () => {
     const editor = readSource('src/components/editor/MonacoEditor.vue');
     const host = /ref="editorContainer"[^>]*class="([^"]*)"/.exec(editor)?.[1] ?? '';
