@@ -43,8 +43,19 @@
       </div>
     </div>
 
-    <!-- Filter Search Box with ComboBox & Clear Button -->
+    <!-- Filter: first the kind of node, then the value to look for -->
     <div ref="filterContainerRef" class="p-2 border-b border-dark-700 flex-shrink-0 relative">
+      <div class="mb-1.5">
+        <SqSelect
+          v-model="filterKind"
+          :options="filterKindOptions"
+          option-label="label"
+          option-value="value"
+          size="sm"
+          class="w-full"
+          :aria-label="$t('sidebar.filterKind')"
+        />
+      </div>
       <SqInput
           ref="filterInputRef"
           v-model="filterQuery"
@@ -53,7 +64,7 @@
           @keydown.up.prevent="handleKeyUp"
           @keydown.esc.stop="handleKeyEsc"
           @blur="handleInputBlur"
-          :placeholder="$t('sidebar.filterPlaceholder')"
+          :placeholder="filterPlaceholder"
           size="sm"
           class="w-full"
         >
@@ -791,6 +802,7 @@ import { ref, onMounted, onUnmounted, reactive, nextTick, watch, computed } from
 import { useI18n } from 'vue-i18n';
 import SqButton from '@/components/ui/SqButton.vue';
 import SqInput from '@/components/ui/SqInput.vue';
+import SqSelect from '@/components/ui/SqSelect.vue';
 import SqMenu from '@/components/ui/SqMenu.vue';
 import { useContextMenu } from '@/composables/useContextMenu';
 import SqChip from '@/components/ui/SqChip.vue';
@@ -876,6 +888,7 @@ import {
   explorerRoutineKey,
   explorerTableKey,
 } from '@/utils/explorerFilter';
+import type { ExplorerFilterKind } from '@/utils/explorerFilter';
 import { useExplorerNodeCopy } from '@/composables/useExplorerNodeCopy';
 import {
   loadFilterHistory,
@@ -972,6 +985,27 @@ function handleColumnDoubleClick(col: ColumnItem) {
 }
 
 const filterQuery = ref('');
+/** The first filter condition: which kind of node the value is compared against. */
+const filterKind = ref<ExplorerFilterKind>('all');
+const filterKindOptions = computed<Array<{ value: ExplorerFilterKind; label: string }>>(() => [
+  { value: 'all', label: t('sidebar.filterKindAll') },
+  { value: 'database', label: t('sidebar.filterKindDatabase') },
+  { value: 'object', label: t('sidebar.filterKindObject') },
+  { value: 'column', label: t('sidebar.filterKindColumn') },
+]);
+/** The placeholder mirrors the selected kind so the value field always explains its scope. */
+const filterPlaceholder = computed(() => {
+  switch (filterKind.value) {
+    case 'database':
+      return t('sidebar.filterPlaceholderDatabase');
+    case 'object':
+      return t('sidebar.filterPlaceholderObject');
+    case 'column':
+      return t('sidebar.filterPlaceholderColumn');
+    default:
+      return t('sidebar.filterPlaceholder');
+  }
+});
 const filterHistory = ref<string[]>(loadFilterHistory());
 const isHistoryDropdownOpen = ref(false);
 const highlightedHistoryIndex = ref(-1);
@@ -1175,6 +1209,7 @@ let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 const filterIndex = computed(() =>
   buildExplorerFilterIndex({
     query: filterQuery.value,
+    kind: filterKind.value,
     connections: connectionStore.connections.map((connection) => ({
       id: connection.id,
       name: connection.name,

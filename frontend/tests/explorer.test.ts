@@ -126,6 +126,11 @@ describe('filterHistory utility', () => {
 
     assert.ok(sidebarCode.includes('clearFilter'), 'AppSidebar should define clearFilter handler');
     assert.ok(sidebarCode.includes('v-if="filterQuery"'), 'AppSidebar should conditionally render clear button');
+    assert.ok(sidebarCode.includes('filterKind'), 'AppSidebar should offer the kind condition');
+    assert.ok(
+      sidebarCode.includes(':options="filterKindOptions"'),
+      'AppSidebar should render the kind list as a select'
+    );
 
     assert.ok(sidebarCode.includes('toggleHistoryDropdown'), 'AppSidebar should define toggleHistoryDropdown');
     assert.ok(sidebarCode.includes('isHistoryDropdownOpen'), 'AppSidebar should track dropdown open state');

@@ -1,7 +1,8 @@
 import type { ColumnItem, RoutineItem, TableItem, TableSchema } from '@/types/schema';
 
 /**
- * Pure filtering model behind the Explorer's search box.
+ * Pure filtering model behind the Explorer's two-condition filter: a kind (database, table + view,
+ * column, or the combined "all") and the value to look for.
  *
  * The tree is filtered in one pass instead of walking every database from the template: a single
  * index answers "is this connection/database/table included?" and records which columns matched,
@@ -15,8 +16,19 @@ export interface ExplorerConnectionRef {
   databases: string[];
 }
 
+/**
+ * Which node names the filter value is compared against.
+ *
+ * `all` is the combined search the Explorer has always had (connections, databases, tables,
+ * views, routines and columns). The narrower kinds only match their own level, but they keep the
+ * ancestor nodes of a hit so the matched node stays visible in the tree.
+ */
+export type ExplorerFilterKind = 'all' | 'database' | 'object' | 'column';
+
 export interface ExplorerFilterSources {
   query: string;
+  /** Defaults to `all`, the combined search. */
+  kind?: ExplorerFilterKind;
   connections: ExplorerConnectionRef[];
   tablesByDb: Record<string, TableItem[] | undefined>;
   routinesByDb: Record<string, RoutineItem[] | undefined>;
@@ -100,17 +112,28 @@ export function buildExplorerFilterIndex(
   const needle = sources.query.trim().toLowerCase();
   if (!needle) return emptyIndex(false);
 
+  const kind = sources.kind ?? 'all';
+  // Only the selected level (plus the connection in the combined search) is matched directly;
+  // everything above a hit is included so the match can be revealed without another click.
+  const matchConnection = kind === 'all';
+  const matchDatabase = kind === 'all' || kind === 'database';
+  const matchObject = kind === 'all' || kind === 'object';
+  const matchColumn = kind === 'all' || kind === 'column';
+  const matchRoutine = kind === 'all';
+
   const index = emptyIndex(true);
 
   for (const connection of sources.connections) {
-    const connectionNameHit = connection.name.toLowerCase().includes(needle);
+    const connectionNameHit = matchConnection && connection.name.toLowerCase().includes(needle);
     const databases = connection.databases.filter(
       (database) => !sources.isDatabaseHidden?.(database)
     );
 
     for (const database of databases) {
       const dbKey = explorerDatabaseKey(connection.id, database);
-      const databaseNameHit = connectionNameHit || database.toLowerCase().includes(needle);
+      // A named database keeps everything below it, exactly like a connection-name hit.
+      const databaseNameHit =
+        connectionNameHit || (matchDatabase && database.toLowerCase().includes(needle));
       let databaseIncluded = databaseNameHit;
       let databaseHasContent = false;
 
@@ -130,13 +153,14 @@ export function buildExplorerFilterIndex(
 
         const tableNameHit =
           databaseNameHit ||
-          table.name.toLowerCase().includes(needle) ||
-          table.schema.toLowerCase().includes(needle);
+          (matchObject &&
+            (table.name.toLowerCase().includes(needle) ||
+              table.schema.toLowerCase().includes(needle)));
         // Compute the column hits even when the table name matched: they decide whether the node
         // should also auto-expand, and they keep the match visible when the table name is shared.
         const tableKey = explorerTableKey(connection.id, database, table.schema, table.name);
         const schemaColumns = schemaByName.get(`${table.schema}.${table.name}`)?.columns;
-        const matchedColumns = matchingColumns(schemaColumns, needle);
+        const matchedColumns = matchColumn ? matchingColumns(schemaColumns, needle) : [];
 
         if (!tableNameHit && matchedColumns.length === 0) continue;
 
@@ -153,8 +177,9 @@ export function buildExplorerFilterIndex(
       for (const routine of sources.routinesByDb[dbKey] ?? []) {
         const routineHit =
           databaseNameHit ||
-          routine.name.toLowerCase().includes(needle) ||
-          routine.schema.toLowerCase().includes(needle);
+          (matchRoutine &&
+            (routine.name.toLowerCase().includes(needle) ||
+              routine.schema.toLowerCase().includes(needle)));
         if (!routineHit) continue;
 
         const key = explorerRoutineKey(
@@ -174,6 +199,11 @@ export function buildExplorerFilterIndex(
 
       if (databaseIncluded) {
         index.databases.add(dbKey);
+      }
+      // A named database has to be reachable even before any of its objects are loaded, so the
+      // connection opens for a name match just like it does for a content match.
+      if (databaseNameHit) {
+        index.expandConnections.add(connection.id);
       }
       if (databaseHasContent) {
         index.expandDatabases.add(dbKey);
